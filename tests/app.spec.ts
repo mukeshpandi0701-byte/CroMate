@@ -1,0 +1,166 @@
+import { test, expect } from "@playwright/test";
+test("public entry and guarded pages", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: /Every nutrient/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/home.png" });
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/login/);
+  await page.getByText("Forgot password?").click();
+  await expect(
+    page.getByRole("heading", { name: "Recover password" }),
+  ).toBeVisible();
+  await page.getByLabel("Email").fill("friend@example.test");
+  await page.getByRole("button", { name: "Recover password" }).click();
+  await expect(page.getByRole("status")).toContainText("inbox");
+});
+test("mobile onboarding, navigation, logging, recipes, preferences and logout with local fixture", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  page.on("pageerror", (error) => console.log(error.message));
+  const button = (name: string) =>
+      page.getByRole("button", { name, exact: true }),
+    field = (name: string) => page.getByLabel(name, { exact: false }).first();
+  const credentials = async () => {
+    await field("Email").fill("friend@example.test");
+    await field("Password").fill("examplePassword1");
+  };
+  await page.goto("/register");
+  await credentials();
+  await button("Create account").click();
+  await field("Display name").fill("Alex");
+  await field("Age ·").fill("30");
+  await field("Height").fill("170");
+  await field("Current weight").fill("65");
+  await page.locator("input[value=hydration]").check();
+  await button("Continue to dashboard").click();
+  await expect(page.getByText(/Good .*Alex/)).toBeVisible();
+  await button("food").click();
+  await field("Search food").fill("rice");
+  await page
+    .getByText(
+      "Rice, white, long-grain, regular, unenriched, cooked without salt",
+    )
+    .click();
+  await field("Quantity").fill("50");
+  await expect(page.getByText("50 g · 65 kcal")).toBeVisible();
+  await button("Add to diary").click();
+  await button("diary").click();
+  await page.getByText(/65 kcal · Edit/).click();
+  await field("Quantity").fill("100");
+  await button("Save entry").click();
+  await expect(page.getByText(/130 kcal · Edit/)).toBeVisible();
+  await button("Duplicate").click();
+  await expect(button("Delete")).toHaveCount(2);
+  page.on("dialog", (d) => d.accept());
+  await button("Delete").first().click();
+  await expect(button("Delete")).toHaveCount(1);
+  await button("dashboard").click();
+  await page.waitForTimeout(850);
+  await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await button("More").click();
+  await button("hydration").click();
+  await button("+ 250 ml").click();
+  await expect(page.getByText(/250 ml · No personal/)).toBeVisible();
+  await button("More").click();
+  await button("settings").click();
+  await field("Appearance").selectOption("Light");
+  await page.locator("input[value=hydration]").uncheck();
+  await button("Save changes").click();
+  await expect(page.locator("[data-theme=Light]")).toBeVisible();
+  await button("More").click();
+  await expect(button("hydration")).toHaveCount(0);
+  await button("recipes").click();
+  await button("New recipe").click();
+  await field("Recipe name").fill("My rice");
+  await button("Add ingredient").click();
+  await page
+    .getByText(
+      "Rice, white, long-grain, regular, unenriched, cooked without salt",
+    )
+    .click();
+  await field("Cooked yield").fill("100");
+  await button("Save recipe").click();
+  await expect(button("Log")).toBeVisible();
+  await button("Log").click();
+  await field("Unit").selectOption("serving");
+  await field("Quantity").fill("1");
+  await button("Add to diary").click();
+  await button("food").click();
+  await button("Custom food").click();
+  await field("Food name").fill("Test label");
+  await field("Label basis").selectOption("Per serving");
+  await field("Serving weight").fill("25");
+  await field("Energy · kcal").fill("60");
+  await button("Save food").click();
+  await expect(page.getByText("100 g · 240 kcal")).toBeVisible();
+  await button("Add to diary").click();
+  await button("nutrition").click();
+  await button("Micros").click();
+  await expect(
+    page.getByText("Insufficient data · 2/3 foods").first(),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await button("dashboard").click();
+  await page.waitForTimeout(850);
+  await page.screenshot({ path: "test-results/dashboard.png" });
+  await button("settings").click();
+  await page.locator("input[value=workouts]").check();
+  await page.locator("input[value=sleep]").check();
+  await button("Save changes").click();
+  await page.locator("aside").getByRole("button", { name: "sleep" }).click();
+  await field("Bedtime").fill("23:30");
+  await field("Wake-up").fill("07:15");
+  await button("Log sleep").click();
+  await expect(page.getByText(/Average 7.75 hours/)).toBeVisible();
+  await button("workouts").click();
+  await field("Workout name").fill("Training");
+  await field("Minutes").fill("20");
+  await field("Exercise 1").fill("Squats");
+  await button("Save workout").click();
+  await expect(page.getByText(/Squats · 1/)).toBeVisible();
+  await button("progress").click();
+  await field("waist").fill("75");
+  await button("Save measurements").click();
+  await expect(page.getByText("waist 75 cm")).toBeVisible();
+  const exported = await page.request.get("/api/data?export=1");
+  expect(exported.headers()["content-disposition"]).toContain("cromate.json");
+  expect((await exported.json()).diary_entries).toHaveLength(3);
+  await button("settings").click();
+  await button("Sign out").click();
+  await expect(page).toHaveURL(/login/);
+  expect((await page.request.get("/api/data")).status()).toBe(401);
+  await credentials();
+  await button("Sign in").click();
+  await expect(page.getByText(/Good .*Alex/)).toBeVisible();
+});
+test.describe("Installable shell", () => {
+  test.use({ serviceWorkers: "allow" });
+  test("offline fallback without record caching", async ({ page, context }) => {
+    await page.goto("/");
+    const manifest = await (
+      await page.request.get("/manifest.webmanifest")
+    ).json();
+    expect(manifest.display).toBe("standalone");
+    for (const icon of manifest.icons)
+      expect((await page.request.get(icon.src)).ok()).toBeTruthy();
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await context.setOffline(true);
+    await page.goto("/diary");
+    await expect(page.getByText(/offline/)).toBeVisible();
+    expect(
+      await page.evaluate(async () => {
+        const cache = await caches.open("cro-offline-v1");
+        return (await cache.keys()).map((r) => new URL(r.url).pathname);
+      }),
+    ).toEqual(["/offline.html"]);
+  });
+});
