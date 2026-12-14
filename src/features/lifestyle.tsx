@@ -2,7 +2,14 @@ import { useState } from "react";
 import { Button, Field, Select } from "@/components/ui";
 import { useApp } from "@/components/context";
 import { Remove } from "@/components/workspace";
-import { Chart } from "@/components/chart";
+import dynamic from "next/dynamic";
+const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), {
+  loading: () => (
+    <div style={{ height: 200 }} role="status">
+      Loading chart…
+    </div>
+  ),
+});
 import {
   convert,
   fmt,

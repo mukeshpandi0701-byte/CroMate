@@ -33,8 +33,14 @@ export function AuthForm({ action }: { action: keyof typeof actions }) {
             body: JSON.stringify({ ...body, action }),
           });
           const result = await r.json();
-          if (result.path) location.replace(result.path);
-          else set(result.message || result.error);
+          if (result.path) {
+            if (typeof BroadcastChannel === "function") {
+              const updates = new BroadcastChannel("cromate-session");
+              updates.postMessage("changed");
+              updates.close();
+            }
+            location.replace(result.path);
+          } else set(result.message || result.error);
         } catch {
           set("Connection failed. Please try again.");
         } finally {

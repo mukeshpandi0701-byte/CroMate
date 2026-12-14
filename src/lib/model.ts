@@ -193,4 +193,5 @@ export type Save = <T extends Table>(
   table: T,
   data: Payload<T> | Payload<T>[] | null,
   id?: string,
+  created?: (id: string) => void,
 ) => Promise<boolean>;

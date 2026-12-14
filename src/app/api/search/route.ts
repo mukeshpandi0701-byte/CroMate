@@ -22,6 +22,7 @@ export async function POST(req: Request) {
     now = Date.now(),
     hit = cache.get(k);
   if (hit && hit.until > now) return Response.json(hit.foods);
+  for (const [id, until] of last) if (until <= now) last.delete(id);
   if (source === "USDA" && !process.env.USDA_API_KEY)
     return failure("USDA search needs an API key. Try the library.");
   const bucket = source === "USDA" ? user.id : "off";

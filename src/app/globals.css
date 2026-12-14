@@ -520,6 +520,108 @@ nav button[aria-current],
   place-items: center;
   margin: 20px auto;
 }
+.template {
+  border-radius: 12px;
+  background: var(--raised);
+  padding: 14px;
+  text-align: left;
+  min-height: 44px;
+}
+.lifestyleSummary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 12px;
+}
+.lifestyleSummary .panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 16px;
+}
+.lifestyleSummary p {
+  margin: 0;
+}
+.lifestyleSummary h2 {
+  font-size: 16px;
+}
+.coverage {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 6px;
+  color: var(--accent-text);
+  font-size: 14px;
+  min-height: 44px;
+}
+.overview .metric {
+  min-height: 44px;
+}
+.overview .stack {
+  justify-content: space-between;
+  gap: 10px;
+}
+.mealOptions button {
+  padding: 6px 2px;
+  min-height: 44px;
+  font-size: 13px;
+}
+.sheet input {
+  scroll-margin-block: 54px;
+}
+.sheet .list .row button:first-child {
+  min-height: 44px;
+}
+.toast {
+  pointer-events: none;
+}
+.list > .line {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 85px;
+}
+@media (max-width: 979px) {
+  .overview .panel:first-child {
+    display: grid;
+    grid-template-columns: minmax(110px, 40%) 1fr;
+    gap: 8px 14px;
+    align-items: end;
+  }
+  .overview .energyRing {
+    grid-area: 1/1/3/2;
+    width: 100%;
+    max-width: 145px;
+    margin: 0;
+  }
+  .overview .energyRing strong {
+    font-size: clamp(18px, 5vw, 25px);
+  }
+  .overview .energyRing small {
+    font-size: 11px;
+  }
+  .overview .panel:first-child > small {
+    text-align: left;
+    align-self: start;
+  }
+  .overview .panel:nth-child(3) {
+    grid-row: 2;
+  }
+  .overview .stack {
+    gap: 6px;
+  }
+  .overview {
+    gap: 12px;
+  }
+  .content > .stack {
+    gap: 14px;
+  }
+}
+@media (min-width: 720px) and (max-width: 979px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview .panel:first-child {
+    grid-column: span 2;
+  }
+}
 .energyRing svg {
   width: 100%;
   transform: rotate(-90deg);
@@ -709,7 +811,7 @@ nav button[aria-current],
     mask-image: linear-gradient(transparent, black 14%, black 88%, transparent);
   }
   .date .icon {
-    width: 32px;
+    width: 40px;
   }
   .date label {
     font-size: 13px;

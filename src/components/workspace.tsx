@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
@@ -23,7 +23,13 @@ import {
 import { motion, MotionConfig } from "motion/react";
 import { Brand, Button, notice, Sheet } from "./ui";
 import { Context, type Log } from "./context";
-import { dateIn, move, recipeFood, targets } from "@/lib/nutrition/engine";
+import {
+  dateIn,
+  move,
+  recipeFood,
+  targets,
+  aggregate,
+} from "@/lib/nutrition/engine";
 import { modules, type Store, type Save } from "@/lib/model";
 import { ProfileForm } from "@/features/profile";
 import { FoodPage, Logger, Recipes } from "@/features/food";
@@ -55,6 +61,22 @@ export function Workspace() {
     lock = useRef(false);
   const path = usePathname().slice(1),
     p = db?.profiles[0]?.data;
+  const today = dateIn(p?.zone ?? "Asia/Kolkata"),
+    date = selected || today;
+  const day = useMemo(
+    () => db?.diary_entries.filter((r) => r.data.date === date) ?? [],
+    [db?.diary_entries, date],
+  );
+  const daily = useMemo(() => aggregate(day.map((r) => r.data)), [day]);
+  const foods = useMemo(
+    () => [
+      ...(db?.recipes ?? []).map((r) =>
+        recipeFood(r.data, r.id, r.updated_at.slice(0, 10)),
+      ),
+      ...(db?.foods ?? []).map((r) => r.data),
+    ],
+    [db?.recipes, db?.foods],
+  );
   function notify(s: string) {
     say(s);
     clearTimeout(timer.current);
@@ -68,6 +90,15 @@ export function Workspace() {
   }
   useEffect(() => {
     let active = true;
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) location.reload();
+    };
+    const channel =
+      typeof BroadcastChannel === "function"
+        ? new BroadcastChannel("cromate-session")
+        : null;
+    if (channel) channel.onmessage = () => location.reload();
+    window.addEventListener("pageshow", restored);
     fetch("/api/data", { cache: "no-store" })
       .then(async (r) => {
         if (r.status === 401) {
@@ -86,13 +117,15 @@ export function Workspace() {
       .catch(() => fail("Connection unavailable. Reload to retry."));
     return () => {
       active = false;
+      window.removeEventListener("pageshow", restored);
+      channel?.close();
     };
   }, []);
   useEffect(() => {
     if (db && !p && path !== "onboarding")
       history.replaceState(null, "", "/onboarding");
   }, [db, p, path]);
-  const save: Save = async (table, data, id) => {
+  const save: Save = async (table, data, id, created) => {
     if (lock.current) {
       notify("A save is in progress. Try again in a moment.");
       return false;
@@ -131,6 +164,7 @@ export function Workspace() {
             ],
           },
       );
+      if (data) created?.(rows[0].id);
       notify(
         data
           ? table === "diary_entries"
@@ -151,7 +185,7 @@ export function Workspace() {
       <main className="auth">
         <div className="stack">
           <Brand />
-          {error || "Opening your diary…"}
+          <div role="status">{error || "Opening your diary…"}</div>
           {error && <Button onClick={() => location.reload()}>Retry</Button>}
         </div>
       </main>
@@ -178,15 +212,6 @@ export function Workspace() {
         {message}
       </main>
     );
-  const today = dateIn(p.zone),
-    date = selected || today,
-    day = db.diary_entries.filter((r) => r.data.date === date);
-  const foods = [
-    ...db.recipes.map((r) =>
-      recipeFood(r.data, r.id, r.updated_at.slice(0, 10)),
-    ),
-    ...db.foods.map((r) => r.data),
-  ];
   const visible = Object.entries(links).filter(
     ([s]) => !modules.some((m) => m === s && !p.modules.includes(m)),
   );
@@ -220,6 +245,7 @@ export function Workspace() {
         save,
         foods,
         day,
+        daily,
         go,
         log,
         plan: targets(p),

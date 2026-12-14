@@ -56,7 +56,7 @@ export async function lookup(
       signal: AbortSignal.timeout(15000),
     },
   );
-  if (!response.ok) throw Error();
+  if (!response.ok) throw new Error("HTTP "+response.status);
   const json = await response.json(),
     results: Food[] = [];
   for (const r of (isUS ? json.foods : json.products) || []) {

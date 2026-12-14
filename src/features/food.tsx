@@ -1,4 +1,12 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
+import {
+  matchScore,
+  templates,
+  templateParts,
+  searchFoods,
+  type Template,
+  providerQuery,
+} from "@/lib/food-search";
 import { Heart, Plus, Search, X, ChevronRight } from "lucide-react";
 import { Button, Field, Select, Sheet } from "@/components/ui";
 import { useApp, type Log } from "@/components/context";
@@ -27,35 +35,35 @@ function Facts({ n }: { n: Values }) {
     </div>
   );
 }
-function Picker({ choose }: { choose: (f: Food) => void }) {
+function Picker({
+  choose,
+  ingredient = false,
+}: {
+  choose: (f: Food) => void;
+  ingredient?: boolean;
+}) {
   const { db, foods, save } = useApp();
   const [q, set] = useState(""),
     [source, select] = useState("Library"),
     [remote, results] = useState<Food[]>([]),
     [status, message] = useState("");
+  const [draft, build] = useState<Template>(),
+    request = useRef(0);
   const fav = db.food_favourites,
+    recent = db.diary_entries.slice(0, 8).map((r) => r.data.food),
     items =
       source === "Library"
-        ? foods
+        ? [...fav.map((r) => r.data), ...recent, ...foods]
         : source === "Favourites"
           ? fav.map((r) => r.data)
           : source === "Recent"
             ? db.diary_entries.map((r) => r.data.food)
             : null;
-  const list = items
-    ? Array.from(
-        new Map(
-          items
-            .filter((f) =>
-              [f.name, f.aliases, f.category]
-                .join(" ")
-                .toLowerCase()
-                .includes(q.trim().toLowerCase()),
-            )
-            .map((f) => [f.id, f]),
-        ).values(),
-      )
-    : remote;
+  const list = items ? searchFoods(items, q) : remote;
+  const matches =
+    !ingredient && source === "Library" && q.trim()
+      ? templates.filter((t) => matchScore(t.name + " " + t.aliases, q))
+      : [];
   return (
     <div className="stack">
       <form
@@ -63,21 +71,24 @@ function Picker({ choose }: { choose: (f: Food) => void }) {
         onSubmit={async (e) => {
           e.preventDefault();
           if (items) return;
+          const id = ++request.current;
           message("Searching…");
           results([]);
           try {
             const response = await fetch("/api/search", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ q, source }),
+              body: JSON.stringify({ q: providerQuery(q), source }),
             });
             const data = await response.json();
+            if (request.current !== id) return;
             if (response.ok) {
               results(data);
               message(data.length ? "" : "No compatible results.");
             } else message(data.error);
           } catch {
-            message("Unable to search right now.");
+            if (request.current === id)
+              message("Unable to search right now. Try the library.");
           }
         }}
       >
@@ -85,10 +96,12 @@ function Picker({ choose }: { choose: (f: Food) => void }) {
           <label className="grow">
             Search food
             <input
-              placeholder="Rice, curd, chapati…"
+              placeholder="Curd, thayir, தயிர்…"
               type="search"
               value={q}
               onChange={(e) => {
+                request.current++;
+                message("");
                 set(e.target.value);
                 results([]);
               }}
@@ -103,6 +116,7 @@ function Picker({ choose }: { choose: (f: Food) => void }) {
           items={["Library", "Recent", "Favourites", "USDA", "Open Food Facts"]}
           value={source}
           onChange={(e) => {
+            request.current++;
             select(e.target.value);
             results([]);
             message("");
@@ -110,28 +124,48 @@ function Picker({ choose }: { choose: (f: Food) => void }) {
         />
       </form>
       {!items && (
-        <small>
+        <small role="status">
           {source === "Open Food Facts"
             ? "Open Food Facts · ODbL. Verify per 100 g on the package. "
             : ""}
-          Search sends your query to {source}. {status}
+          Search sends “{providerQuery(q) || "your query"}” to {source}.{" "}
+          {status}
         </small>
       )}
-      {!list.length && items && (
-        <p>
-          No matches. Try another source, create a food or build a weighed
-          recipe.
-        </p>
+      {matches.map((t) => (
+        <button key={t.name} className="template" onClick={() => build(t)}>
+          {t.name} · Build recipe
+          <small>Estimate using your ingredient weights</small>
+        </button>
+      ))}
+      {draft && (
+        <Builder
+          row={null}
+          template={draft}
+          close={() => build(undefined)}
+          onSaved={choose}
+        />
+      )}
+      {!list.length && items && !matches.length && (
+        <div className="stack">
+          <p>No matches here. Try another source or build a weighed recipe.</p>
+          {q.trim() && (
+            <Button variant="outline" onClick={() => select("USDA")}>
+              Try USDA for “{providerQuery(q)}”
+            </Button>
+          )}
+        </div>
       )}
       <div className="list">
-        {list.slice(0, 80).map((f) => {
+        {list.map((f) => {
           const star = fav.find((r) => r.data.id === f.id);
           return (
             <div key={f.id} className="row line">
               <button className="text-left grow" onClick={() => choose(f)}>
                 <strong>{f.name}</strong>
                 <small>
-                  {f.source} · {fmt(f.nutrients.energy)} kcal / 100 g
+                  {f.state} · {f.source} · {fmt(f.nutrients.energy)} kcal / 100
+                  g{recent.some((r) => r.id === f.id) ? " · Recent" : ""}
                 </small>
               </button>
               <button
@@ -273,10 +307,18 @@ export function Logger({
 }) {
   const { db, save, date } = useApp(),
     entry = options.entry,
-    initial = entry?.data.food ?? options.food;
+    initial = entry?.data.food ?? options.food,
+    serving =
+      !entry &&
+      options.grams == null &&
+      initial?.category === "Recipe" &&
+      initial.servings.some((s) => s.unit === "serving");
   const [f, pick] = useState(initial),
-    [qty, set] = useState(String(entry?.data.grams ?? 100)),
-    [unit, select] = useState("g");
+    [qty, set] = useState(
+      String(entry?.data.grams ?? options.grams ?? (serving ? 1 : 100)),
+    ),
+    [meal, setMeal] = useState(entry?.data.meal ?? options.meal ?? "Breakfast"),
+    [unit, select] = useState(serving ? "serving" : "g");
   const grams =
     Number(qty) *
     (f?.servings.find((s) => s.unit === unit)?.grams ??
@@ -286,7 +328,21 @@ export function Logger({
   return (
     <Sheet title={entry ? "Edit entry" : "Add food"} close={close}>
       {!f ? (
-        <Picker choose={pick} />
+        <Picker
+          choose={(food) => {
+            const previous = db.diary_entries.find(
+              (r) => r.data.food.id === food.id,
+            );
+            if (previous) {
+              set(String(previous.data.grams));
+              if (!options.meal) setMeal(previous.data.meal);
+            } else if (food.category === "Recipe") {
+              select("serving");
+              set("1");
+            }
+            pick(food);
+          }}
+        />
       ) : (
         <form
           className="stack"
@@ -332,7 +388,8 @@ export function Logger({
               label="Meal"
               name="meal"
               list="meals"
-              defaultValue={entry?.data.meal ?? options.meal ?? "Breakfast"}
+              value={meal}
+              onChange={(e) => setMeal(e.target.value)}
               required
               maxLength={48}
             />
@@ -354,6 +411,18 @@ export function Logger({
               required
             />
           </div>
+          <div className="tabs mealOptions">
+            {meals.map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={meal === m}
+                onClick={() => setMeal(m)}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
           {n && (
             <>
               <div className="panel">
@@ -372,6 +441,10 @@ export function Logger({
                   {keys.length} reported
                 </summary>
                 <Facts n={n} />
+                <small>
+                  — means this value was not reported. A measured zero appears
+                  as 0.
+                </small>
               </details>
             </>
           )}
@@ -382,7 +455,8 @@ export function Logger({
 }
 export function Recipes() {
   const { db, log } = useApp(),
-    [editing, edit] = useState<Row<"recipes"> | null>();
+    [editing, edit] = useState<Row<"recipes"> | null>(),
+    [draft, build] = useState<Template>();
   return (
     <>
       <div className="row">
@@ -391,6 +465,23 @@ export function Recipes() {
           <Plus /> New recipe
         </Button>
       </div>
+      <details className="panel">
+        <summary>South Indian recipe templates</summary>
+        <div className="fields">
+          {templates.map((t) => (
+            <button
+              key={t.name}
+              className="template"
+              onClick={() => {
+                build(t);
+                edit(null);
+              }}
+            >
+              {t.name}
+            </button>
+          ))}
+        </div>
+      </details>
       {!db.recipes.length && (
         <section className="panel">
           Weigh your ingredients and the finished dish to estimate nutrition per
@@ -415,7 +506,14 @@ export function Recipes() {
         </div>
       ))}
       {editing !== undefined && (
-        <Builder row={editing} close={() => edit(undefined)} />
+        <Builder
+          row={editing}
+          template={draft}
+          close={() => {
+            edit(undefined);
+            build(undefined);
+          }}
+        />
       )}
     </>
   );
@@ -423,12 +521,20 @@ export function Recipes() {
 function Builder({
   row,
   close,
+  template,
+  onSaved,
 }: {
   row: Row<"recipes"> | null;
   close: () => void;
+  template?: Template;
+  onSaved?: (food: Food) => void;
 }) {
-  const { save } = useApp();
-  const [parts, change] = useState<Portion[]>(row?.data.ingredients || []),
+  const { save, foods, today } = useApp();
+  const [parts, change] = useState<Portion[]>(
+      () =>
+        row?.data.ingredients ||
+        (template ? templateParts(template, foods) : []),
+    ),
     [adding, show] = useState(false),
     [weight, weigh] = useState(String(row?.data.yield ?? "")),
     [servings, set] = useState(String(row?.data.servings ?? 1)),
@@ -463,18 +569,38 @@ function Builder({
               );
               return;
             }
-            if (await save("recipes", recipe, row?.id)) close();
+            if (
+              await save("recipes", recipe, row?.id, (id) =>
+                onSaved?.(recipeFood(recipe, id, today)),
+              )
+            ) {
+              close();
+            }
           }}
         >
           <Field
             name="name"
             label="Recipe name"
-            defaultValue={row?.data.name}
+            defaultValue={row?.data.name ?? template?.name}
             required
           />
+          {template && (
+            <p>
+              Estimated recipe. Review the suggested ingredients, add anything
+              missing and enter measured weights. Match the raw or cooked state.{" "}
+              {templateParts(template, foods).length < template.ids.length
+                ? "Some source foods are missing. Update the seed before using this template."
+                : ""}
+            </p>
+          )}
           {parts.map((p, i) => (
             <div className="row" key={i}>
-              <span className="grow">{p.food.name}</span>
+              <span className="grow">
+                {p.food.name}
+                <small>
+                  {p.food.source} {p.food.external}
+                </small>
+              </span>
               <Field
                 label="Grams"
                 className="smallInput"
@@ -545,7 +671,17 @@ function Builder({
             </>
           )}
           {error && <p role="alert">{error}</p>}
-          <Button disabled={!valid}>Save recipe</Button>
+          <Button
+            disabled={
+              !valid ||
+              !!(
+                template &&
+                templateParts(template, foods).length < template.ids.length
+              )
+            }
+          >
+            Save recipe
+          </Button>
         </form>
       </div>
       {adding && (
@@ -554,6 +690,7 @@ function Builder({
             Back to recipe
           </Button>
           <Picker
+            ingredient
             choose={(food) => {
               change([...parts, { food, grams: 100 }]);
               show(false);

@@ -15,7 +15,11 @@ async function check(label: string, run: () => Promise<void>) {
   try {
     await run();
     report(label, true);
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && /^HTTP \d{3}$/.test(error.message))
+      console.log(label, error.message);
+    if (error instanceof DOMException && error.name === "TimeoutError")
+      console.log(label, "timed out");
     report(label, false);
   }
 }

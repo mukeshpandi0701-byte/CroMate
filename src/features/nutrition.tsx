@@ -14,7 +14,14 @@ import {
 } from "lucide-react";
 import { useApp } from "@/components/context";
 import { Button, Field, Select, Sheet } from "@/components/ui";
-import { Chart } from "@/components/chart";
+import dynamic from "next/dynamic";
+const Chart = dynamic(() => import("@/components/chart").then((m) => m.Chart), {
+  loading: () => (
+    <div style={{ height: 200 }} role="status">
+      Loading chart…
+    </div>
+  ),
+});
 import { Remove } from "@/components/workspace";
 import {
   aggregate,
@@ -48,8 +55,7 @@ function Metric({
   inspect: (k: Key) => void;
   full?: boolean;
 }) {
-  const { day, plan } = useApp(),
-    a = total(day),
+  const { daily: a, plan } = useApp(),
     v = a.sum[k],
     limit = plan.limits[k],
     goal = limit ?? plan.intake[k],
@@ -98,8 +104,7 @@ function Metric({
   );
 }
 function Energy({ inspect }: { inspect: (k: Key) => void }) {
-  const { day, plan } = useApp(),
-    a = total(day),
+  const { daily: a, plan } = useApp(),
     goal = plan.intake.energy,
     v = a.sum.energy,
     pct = goal && v != null ? v / goal : null;
@@ -109,16 +114,18 @@ function Energy({ inspect }: { inspect: (k: Key) => void }) {
       <button className="energyRing" onClick={() => inspect("energy")}>
         <svg viewBox="0 0 180 180">
           <circle cx="90" cy="90" r="80" stroke="var(--border)" />
-          <motion.circle
-            cx="90"
-            cy="90"
-            r="80"
-            stroke="var(--accent)"
-            strokeLinecap="round"
-            initial={{ pathLength: 0 }}
-            animate={{ pathLength: Math.min(1, pct ?? 0) }}
-            transition={{ duration: 0.75 }}
-          />
+          {!!pct && (
+            <motion.circle
+              cx="90"
+              cy="90"
+              r="80"
+              stroke="var(--accent)"
+              strokeLinecap="round"
+              initial={{ pathLength: 0 }}
+              animate={{ pathLength: Math.min(1, pct ?? 0) }}
+              transition={{ duration: 0.75 }}
+            />
+          )}
         </svg>
         <span>
           <small>Consumed</small>
@@ -128,7 +135,9 @@ function Energy({ inspect }: { inspect: (k: Key) => void }) {
       </button>
       <small className="text-center">
         {pct != null ? fmt(100 * pct) + "% of target · " : ""}
-        {a.count.energy}/{a.size} foods reported
+        {a.size
+          ? a.count.energy + "/" + a.size + " foods reported"
+          : "No foods logged yet"}
       </small>
     </section>
   );
@@ -137,7 +146,7 @@ function Overview() {
   const [k, set] = useState<Key>(),
     { go } = useApp();
   return (
-    <div className="three">
+    <div className="three overview">
       <Energy inspect={set} />
       {["Macros", "Micronutrients"].map((title, i) => (
         <section className="panel stack" key={title}>
@@ -161,8 +170,7 @@ function Overview() {
   );
 }
 function Breakdown({ k, close }: { k: Key; close: () => void }) {
-  const { day, foods, p, plan, log } = useApp(),
-    a = total(day),
+  const { day, daily: a, foods, p, plan, log } = useApp(),
     unit = defs[k][1],
     goal = plan.intake[k],
     limit = plan.limits[k] ?? plan.upper[k];
@@ -272,9 +280,16 @@ export function Trends({
     unit = defs[k][1],
     valid = days >= 1 && days <= 366;
   const complete = new Set(db.diary_days.map((r) => r.data.date));
+  const grouped = new Map<string, Store["diary_entries"]>();
+  for (const row of db.diary_entries) {
+    const d = row.data.date;
+    if (d < first || d > last) continue;
+    if (!grouped.has(d)) grouped.set(d, []);
+    grouped.get(d)!.push(row);
+  }
   const data = Array.from({ length: valid ? days : 0 }, (_, i) => {
     const date = move(first, i),
-      a = total(db.diary_entries.filter((r) => r.data.date === date));
+      a = total(grouped.get(date) ?? []);
     return {
       date,
       value: !a.size && complete.has(date) ? 0 : (a.sum[k] ?? null),
@@ -476,8 +491,7 @@ export function Diary() {
   );
 }
 export function Dashboard() {
-  const { p, day, db, go, date, log } = useApp(),
-    a = total(day);
+  const { p, day, daily: a, db, go, date, log } = useApp();
   const hour = Number(
     new Intl.DateTimeFormat("en-GB", {
       hour: "2-digit",
@@ -492,21 +506,22 @@ export function Dashboard() {
           Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"},{" "}
           {p.name.split(" ")[0]}.
         </h1>
-        <p>
+        <button className="coverage" onClick={() => go("nutrition/micros")}>
           {day.length
             ? micros.filter((k) => a.count[k] === day.length).length +
               " of " +
               micros.length +
               " micronutrients reported by all logged foods."
-            : "Your daily nutrition at a glance. Add a meal to get started."}
-        </p>
+            : "Explore your 29 micronutrients"}
+          <ChevronRight />
+        </button>
       </div>
       <Button className="mobile" onClick={() => log({})}>
         <Plus /> Add food
       </Button>
       <Overview />
       {!!p.modules.length && (
-        <div className="three">
+        <div className="lifestyleSummary">
           {p.modules.map((m) => {
             const water = db.hydration_logs.filter((r) => r.data.date === date),
               sleep = db.sleep_logs.filter((r) => r.data.date === date),
@@ -552,9 +567,16 @@ export function Dashboard() {
           <button
             className="row line w-full text-left"
             key={r.id}
-            onClick={() => log({ food: r.data.food })}
+            onClick={() =>
+              log({ food: r.data.food, grams: r.data.grams, meal: r.data.meal })
+            }
           >
-            {r.data.food.name}
+            <span>
+              {r.data.food.name}
+              <small>
+                {fmt(r.data.grams)} g · {r.data.meal} · Repeat
+              </small>
+            </span>
             <Plus />
           </button>
         ))}
@@ -564,11 +586,10 @@ export function Dashboard() {
   );
 }
 export function Nutrition({ path }: { path: string }) {
-  const { go, day } = useApp(),
+  const { go, daily: a } = useApp(),
     [inspect, set] = useState<Key>(),
     reduced = useReducedMotion();
-  const a = total(day),
-    distribution = [a.sum.protein, a.sum.carbs, a.sum.fat].map((v, i) =>
+  const distribution = [a.sum.protein, a.sum.carbs, a.sum.fat].map((v, i) =>
       v == null ? null : v * (i === 2 ? 9 : 4),
     ),
     sum = distribution.reduce<number>((s, v) => s + (v ?? 0), 0);

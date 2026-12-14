@@ -38,6 +38,35 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await button("Continue to dashboard").click();
   await expect(page.getByText(/Good .*Alex/)).toBeVisible();
   await button("food").click();
+  await field("Search food").fill("தயிர்");
+  await expect(page.getByText("Yogurt, plain, whole milk")).toBeVisible();
+  await field("Search food").fill("idly");
+  await page.getByText(/Idli · Build recipe/).click();
+  await expect(button("Save recipe")).toBeDisabled();
+  await expect(field("Grams")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await button("dashboard").click();
+  const audit = async (theme: string) => {
+    await expect(page.locator(".toast")).toHaveCount(0);
+    for (const width of [360, 390, 430, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(
+        page.locator(width < 720 ? ".bottom" : "aside"),
+      ).toBeVisible();
+      await expect(page.locator(".overview")).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (width === 360 || width === 1440)
+        await page.screenshot({
+          path: "test-results/" + theme + width + ".png",
+          animations: "disabled",
+        });
+    }
+  };
+  await audit("dark");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button("food").click();
   await field("Search food").fill("rice");
   await page
     .getByText(
@@ -58,8 +87,16 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await button("Delete").first().click();
   await expect(button("Delete")).toHaveCount(1);
   await button("dashboard").click();
-  await page.waitForTimeout(850);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.locator(".energyRing strong")).toHaveText("130");
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
+  await page
+    .getByRole("button", { name: /100 g · Breakfast · Repeat/ })
+    .click();
+  await expect(field("Quantity")).toHaveValue("100");
+  await button("Lunch").click();
+  await expect(page.locator("input[name=meal]")).toHaveValue("Lunch");
+  await page.keyboard.press("Escape");
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(390);
@@ -73,6 +110,13 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await page.locator("input[value=hydration]").uncheck();
   await button("Save changes").click();
   await expect(page.locator("[data-theme=Light]")).toBeVisible();
+  await audit("light");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: /micronutrients reported/ }).click();
+  await page.locator("button.metric").filter({ hasText: "Iron" }).click();
+  await expect(page.getByText(/ICMR-NIN 2020 · RDA/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button("dashboard").click();
   await button("More").click();
   await expect(button("hydration")).toHaveCount(0);
   await button("recipes").click();
@@ -107,7 +151,8 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   ).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 960 });
   await button("dashboard").click();
-  await page.waitForTimeout(850);
+  await expect(page.locator(".toast")).toHaveCount(0);
+  await expect(page.locator(".energyRing strong")).toHaveText("500");
   await page.screenshot({ path: "test-results/dashboard.png" });
   await button("settings").click();
   await page.locator("input[value=workouts]").check();
