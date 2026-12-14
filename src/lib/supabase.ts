@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-export const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-  key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const runtime = process.env;
+export const url = runtime.NEXT_PUBLIC_SUPABASE_URL,
+  key = runtime.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export async function database() {
   const jar = await cookies();
   return createServerClient(url!, key!, {

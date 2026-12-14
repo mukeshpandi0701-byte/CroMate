@@ -1,8 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 export async function proxy(req: NextRequest) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-    key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const runtime = process.env;
+  const url = runtime.NEXT_PUBLIC_SUPABASE_URL,
+    key = runtime.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const login = () => NextResponse.redirect(new URL("/login", req.url));
   if (!url || !key) return login();
   let res = NextResponse.next({ request: req });
