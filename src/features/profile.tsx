@@ -1,5 +1,6 @@
 import { useForm } from "react-hook-form";
 import { useState } from "react";
+import { standards } from "@/lib/nutrition/india";
 import {
   activity,
   goals,
@@ -44,6 +45,7 @@ export function ProfileForm({
         }
       : {
           zone: "Asia/Kolkata",
+          standard: "ICMR-NIN 2020",
           theme: "Dark",
           protein: 20,
           fat: 30,
@@ -176,6 +178,16 @@ export function ProfileForm({
         </section>
         <section className="panel stack">
           <h2>Daily targets</h2>
+          <Select
+            label="Nutrient reference"
+            items={standards}
+            {...register("standard")}
+          />
+          <small>
+            ICMR-NIN 2020 covers eight nutrients for ages 19–39 here. Other
+            nutrients and ages use Health Canada DRI. Open a nutrient to see its
+            source and available limits.
+          </small>
           <div className="fields">
             <Select label="Goal" items={goals} {...register("goal")} />
             <Field
@@ -208,8 +220,8 @@ export function ProfileForm({
             />
           </div>
           <small>
-            Remaining energy goes to carbohydrates (at least 45%). References
-            use Health Canada DRI tables. Estimates are for adults only.
+            Remaining energy goes to carbohydrates (at least 45%). Estimates are
+            for adults only.
           </small>
         </section>
         <section className="panel stack">

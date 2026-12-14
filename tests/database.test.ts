@@ -11,6 +11,9 @@ test("migration, repeatable seed, RLS and account cascade", async () => {
       `create schema auth;create role anon;create role authenticated;create table auth.users(id uuid primary key);insert into auth.users values('${a}'),('${b}');create function auth.uid() returns uuid stable language sql as $$ select current_setting('test.uid')::uuid $$;grant usage on schema auth to authenticated;`,
     );
     await db.exec(readFileSync("supabase/migrations/001_cromate.sql", "utf8"));
+    await db.exec(
+      readFileSync("supabase/migrations/002_reference_sources.sql", "utf8"),
+    );
     const seed = readFileSync("supabase/seed.sql", "utf8");
     await db.exec(seed);
     await db.exec(seed);
@@ -20,11 +23,11 @@ test("migration, repeatable seed, RLS and account cascade", async () => {
     const count = async (table: string) =>
       (await db.query<{ n: number }>("select count(*)::int n from " + table))
         .rows[0].n;
-    assert.equal(await count("foods"), 48);
-    assert.equal(await count("nutrient_reference_values"), 300);
+    assert.equal(await count("foods"), 83);
+    assert.equal(await count("nutrient_reference_values"), 316);
     await db.exec(`set test.uid='${b}'`);
     assert.equal(await count("profiles"), 0);
-    assert.equal(await count("foods"), 47);
+    assert.equal(await count("foods"), 82);
     assert.equal(
       (await db.query("delete from foods returning id")).rows.length,
       0,
@@ -40,7 +43,7 @@ test("migration, repeatable seed, RLS and account cascade", async () => {
     await db.exec(`set test.uid='${a}';select delete_my_account();reset role`);
     assert.equal(await count("profiles"), 0);
     assert.equal(await count("auth.users"), 1);
-    assert.equal(await count("foods"), 47);
+    assert.equal(await count("foods"), 82);
   } finally {
     await db.close();
   }

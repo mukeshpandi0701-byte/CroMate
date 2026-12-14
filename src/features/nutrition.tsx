@@ -193,8 +193,24 @@ function Breakdown({ k, close }: { k: Key; close: () => void }) {
       </small>
       {micros.includes(k) && goal && (
         <small>
-          Health Canada DRI · {kind(k)} · {p.sex}, age {p.age}. AI and RDA are
-          population references.
+          {plan.ear[k] != null ? (
+            <>
+              <a
+                href="https://www.nin.res.in/rdabook/brief_note.pdf"
+                target="_blank"
+                rel="noreferrer"
+              >
+                ICMR-NIN 2020 · RDA
+              </a>{" "}
+              · EAR {fmt(plan.ear[k])} {unit}. Upper limit unavailable.
+            </>
+          ) : (
+            <>
+              Health Canada DRI · {kind(k)}
+              {p.standard === "ICMR-NIN 2020" ? " · fallback" : ""}
+            </>
+          )}{" "}
+          · {p.sex}, age {p.age}. Population references only.
         </small>
       )}
       {Array.from(new Set(day.map((r) => r.data.meal))).map((meal) => {

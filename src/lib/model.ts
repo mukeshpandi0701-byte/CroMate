@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { keys, values } from "./nutrition/data";
+import { standards } from "./nutrition/india";
 export const activity = {
   Sedentary: 1.2,
   "Lightly active": 1.375,
@@ -34,6 +35,7 @@ export const profile = z
     diet: z.enum(diets),
     units: z.enum(["Metric", "Imperial"]),
     theme: z.enum(["Dark", "Light", "System"]),
+    standard: z.enum(standards).default("Health Canada DRI"),
     zone: str.refine((v) => {
       try {
         new Intl.DateTimeFormat("en", { timeZone: v });

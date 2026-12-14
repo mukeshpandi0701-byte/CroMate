@@ -42,6 +42,29 @@ test("Mifflin and activity", () => {
   assert.equal(bmr({ ...p, sex: "Female" }), 1482.75);
   assert.equal(maintenance(p), 1648.75 * 1.55);
 });
+test("ICMR selection, sex, boundaries and explicit fallback without cross-source ULs", () => {
+  const local = { ...p, standard: "ICMR-NIN 2020" as const };
+  assert.equal(targets(p).intake.iron, 8);
+  assert.equal(targets({ ...local, age: 19 }).intake.iron, 19);
+  assert.equal(targets({ ...local, age: 39, sex: "Female" }).intake.iron, 29);
+  assert.equal(targets(local).upper.iron, undefined);
+  assert.equal(targets(local).ear.iron, 11);
+  assert.equal(targets(local).intake.a, 900);
+  assert.equal(targets({ ...local, age: 40 }).intake.iron, 8);
+  assert.equal(targets({ ...local, age: 18 }).intake.iron, 11);
+  assert.deepEqual(targets({ ...local, special: true }).ear, {});
+});
+test("known contributions remain visible when another food is missing a value", () => {
+  const sum = (iron: number) =>
+    aggregate([
+      { grams: 100, food: { ...rice, nutrients: { iron } } },
+      { grams: 100, food: { ...rice, nutrients: { iron: null } } },
+    ]);
+  assert.equal(status("iron", sum(2), targets(p)), "Insufficient data");
+  assert.equal(status("iron", sum(42), targets(p)), "Approaching limit");
+  assert.equal(status("iron", sum(45), targets(p)), "At limit");
+  assert.equal(status("iron", sum(46), targets(p)), "Above limit");
+});
 test("macro consistency and conservative goals", () => {
   const { intake: n } = targets({ ...p, goal: "Lose body fat" });
   assert.equal(n.energy, Math.round(maintenance(p) * 0.95));

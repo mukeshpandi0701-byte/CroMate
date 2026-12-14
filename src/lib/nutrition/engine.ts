@@ -9,6 +9,7 @@ import {
   schemas,
 } from "../model";
 import { type Key, type Values, values, references } from "./data";
+import { india } from "./india";
 export function targets(input: Profile) {
   const p = profile.parse(input),
     bmi = p.weight / (p.height / 100) ** 2;
@@ -19,6 +20,7 @@ export function targets(input: Profile) {
     intake: {} as Values,
     upper: {} as Values,
     limits: {} as Values,
+    ear: {} as Values,
   };
   if (p.special) return empty;
   const tdee = maintenance(p),
@@ -43,10 +45,15 @@ export function targets(input: Profile) {
   )
     return base;
   const { intake, upper } = references(p.age, p.sex === "Male");
+  const local =
+    p.standard === "ICMR-NIN 2020" ? india(p.age, p.sex === "Male") : null;
+  if (local)
+    for (const key of Object.keys(local.intake) as Key[]) delete upper[key];
   return {
     ...base,
     intake: {
       ...intake,
+      ...local?.intake,
       energy,
       protein: (energy * p.protein) / 400,
       carbs: (energy * (100 - p.fat - p.protein)) / 400,
@@ -54,6 +61,7 @@ export function targets(input: Profile) {
       fibre: p.fibre ?? intake.fibre,
     } as Values,
     upper,
+    ear: local?.ear ?? {},
     limits: { added: energy / 40, sat: energy / 90, sodium: 2300 } as Values,
   };
 }
