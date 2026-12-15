@@ -23,9 +23,20 @@ createServer(async (req, res) => {
   let text = "";
   for await (const chunk of req) text += chunk;
   const send = (v, code = 200) => {
-    res.writeHead(code, { "Content-Type": "application/json" });
+    res.writeHead(code, {
+      "Content-Type": "application/json",
+      "X-Supabase-Api-Version": "2024-01-01",
+    });
     res.end(JSON.stringify(v));
   };
+  if (
+    path === "/auth/v1/signup" &&
+    JSON.parse(text).email === "limited@example.test"
+  )
+    return send(
+      { code: "over_email_send_rate_limit", msg: "email rate limit exceeded" },
+      429,
+    );
   if (path === "/auth/v1/signup" || path === "/auth/v1/token")
     return send({
       access_token: token,

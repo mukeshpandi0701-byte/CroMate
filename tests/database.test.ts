@@ -2,6 +2,9 @@ import { PGlite } from "@electric-sql/pglite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { checkpointData } from "../scripts/checkpoint-data";
+import { tables, schemas } from "../src/lib/model";
+import starter from "../src/data/usda.json";
 test("migration, repeatable seed, RLS and account cascade", async () => {
   const db = new PGlite(),
     a = crypto.randomUUID(),
@@ -17,6 +20,32 @@ test("migration, repeatable seed, RLS and account cascade", async () => {
     const seed = readFileSync("supabase/seed.sql", "utf8");
     await db.exec(seed);
     await db.exec(seed);
+    const sample = checkpointData(starter[0]);
+    await db.exec("set role authenticated");
+    for (const table of tables) {
+      const data = JSON.stringify(schemas[table].parse(sample[table]));
+      await db.exec(`set test.uid='${a}'`);
+      const insert = `insert into ${table}(user_id,data) values($1,$2) returning id`;
+      const {
+        rows: [{ id }],
+      } = await db.query<{ id: string }>(insert, [a, data]);
+      await db.exec(`set test.uid='${b}'`);
+      for (const sql of [
+        `select id from ${table} where id=$1`,
+        `update ${table} set data=data where id=$1 returning id`,
+        `delete from ${table} where id=$1 returning id`,
+      ]) {
+        assert.equal((await db.query(sql, [id])).rows.length, 0, table);
+      }
+      await assert.rejects(db.query(insert, [a, data]), { code: "42501" });
+      await db.exec(`set test.uid='${a}'`);
+      assert.equal(
+        (await db.query(`delete from ${table} where id=$1 returning id`, [id]))
+          .rows.length,
+        1,
+        table,
+      );
+    }
     await db.exec(
       `set role authenticated;set test.uid='${a}';insert into profiles(user_id,data) values('${a}','{"age":30}');insert into foods(user_id,data) values('${a}','{"id":"mine"}');`,
     );

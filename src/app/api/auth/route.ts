@@ -26,6 +26,29 @@ export async function POST(req: Request) {
   const invalid = failure(
     "Unable to continue. Check your credentials or email verification and try again later.",
   );
+  function authFailure(error: { code?: string; status?: number }) {
+    if (error.code === "over_email_send_rate_limit")
+      return failure(
+        "The email sending limit has been reached. Check your inbox and spam folder for an earlier message, or try again later.",
+        429,
+      );
+    if (error.status === 429)
+      return failure(
+        "Too many attempts. Please wait before trying again.",
+        429,
+      );
+    if (error.code === "email_address_not_authorized")
+      return failure(
+        "Email delivery is restricted for this project. Contact the app owner to enable delivery to your address.",
+        403,
+      );
+    if (error.code === "email_not_confirmed")
+      return failure(
+        "Confirm your email using the link in your inbox before signing in.",
+        403,
+      );
+    return invalid;
+  }
   if (action === "logout" || action === "delete") {
     if (action === "delete") {
       const {
@@ -55,7 +78,7 @@ export async function POST(req: Request) {
       redirectTo: callback + "?reset=1",
     });
     return error
-      ? invalid
+      ? authFailure(error)
       : Response.json({
           message: "If an account exists, check your inbox for a reset link.",
         });
@@ -69,7 +92,7 @@ export async function POST(req: Request) {
           password,
           options: { emailRedirectTo: callback },
         });
-  if (error) return invalid;
+  if (error) return authFailure(error);
   return data.session
     ? done("/dashboard")
     : Response.json({

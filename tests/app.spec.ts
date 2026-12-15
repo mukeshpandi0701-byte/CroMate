@@ -1,4 +1,18 @@
 import { test, expect } from "@playwright/test";
+test("signup gives an actionable email rate limit without echoing credentials", async ({
+  page,
+}) => {
+  await page.goto("/register");
+  await page.getByLabel("Email").fill("limited@example.test");
+  await page.getByLabel("Password").fill("examplePassword1");
+  const response = page.waitForResponse((r) => r.url().endsWith("/api/auth"));
+  await page.getByRole("button", { name: "Create account" }).click();
+  expect((await response).status()).toBe(429);
+  await expect(page.getByRole("status")).toContainText("email sending limit");
+  await expect(page.getByRole("status")).not.toContainText(
+    "limited@example.test",
+  );
+});
 test("public entry and guarded pages", async ({ page }) => {
   await page.goto("/");
   await expect(
@@ -39,6 +53,17 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await expect(page.getByText(/Good .*Alex/)).toBeVisible();
   await button("food").click();
   await field("Search food").fill("தயிர்");
+  await page.route("**/api/search", (route) =>
+    route.fulfill({
+      status: 503,
+      json: { error: "Provider busy or unavailable. Try the library." },
+    }),
+  );
+  await field("Source").selectOption("Open Food Facts");
+  await button("Search").click();
+  await expect(page.getByText(/Provider busy or unavailable/)).toBeVisible();
+  await field("Source").selectOption("Library");
+  await page.unroute("**/api/search");
   await expect(page.getByText("Yogurt, plain, whole milk")).toBeVisible();
   await field("Search food").fill("idly");
   await page.getByText(/Idli · Build recipe/).click();

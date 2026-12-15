@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { profile, tables } from "../src/lib/model";
+import { schemas, tables, type Table } from "../src/lib/model";
+import { checkpointData } from "./checkpoint-data";
+import { searchFoods } from "../src/lib/food-search";
 import { lookup } from "../src/lib/providers";
 import starter from "../src/data/usda.json";
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
@@ -79,74 +81,116 @@ async function database() {
     const { error } = await a.db.from(name).select("*", { head: true });
     report("Table " + name, !error);
   }
-  const { data } = await a.db
+  const { data: shared, count } = await a.db
     .from("foods")
-    .select("data")
-    .is("user_id", null)
-    .in(
-      "data->>id",
-      starter.map((f) => f.id),
+    .select("data", { count: "exact" })
+    .is("user_id", null);
+  ensure(shared);
+  const catalogue = shared.map((row) => schemas.foods.parse(row.data));
+  report(
+    "Exactly 82 shared foods including all expected IDs",
+    count === 82 &&
+      starter.every((f) =>
+        catalogue.some((s) => s.id === f.id && s.external === f.external),
+      ),
+  );
+  const refs = await a.db
+    .from("nutrient_reference_values")
+    .select(
+      "nutrient,sex,age_min,age_max,source,edition,amount,ear,upper_limit,kind",
+      { count: "exact" },
     );
-  report("Starter foods available", data?.length === starter.length);
-  if (!env.CROMATE_TEST_EMAIL_B || !env.CROMATE_TEST_PASSWORD_B)
-    console.log("Missing disposable account B. Isolation check unavailable.");
-  const b = await login("B");
-  ensure(b.id !== a.id);
-  report("Distinct test account B sign-in", true);
+  report(
+    "316 references including 16 ICMR-NIN records with EAR",
+    refs.count === 316 &&
+      refs.data?.filter((r) => r.source === "ICMR-NIN" && r.ear != null)
+        .length === 16,
+  );
+  report(
+    "Tamil and Tanglish hosted catalogue search",
+    ["தயிர்", "thayir", "curd"].every(
+      (q) => searchFoods(catalogue, q)[0]?.id === "sr-171284",
+    ),
+  );
+  const b =
+    env.CROMATE_TEST_EMAIL_B && env.CROMATE_TEST_PASSWORD_B
+      ? await login("B")
+      : null;
+  report("Distinct disposable account B", !!b && b.id !== a.id);
   if (!process.argv.includes("--persistence")) {
-    console.log(
-      "Skipped temporary profile check. Use --persistence on empty test accounts.",
-    );
+    ensure(b);
     return;
   }
-  const test = profile.parse({
-    name: "CroMate verification",
-    age: 30,
-    sex: "Female",
-    height: 165,
-    weight: 60,
-    activity: "Sedentary",
-    goal: "Maintain weight",
-    diet: "Vegetarian",
-    modules: [],
-    zone: "Asia/Kolkata",
-    units: "Metric",
-    theme: "Dark",
-    special: false,
-    adjust: 5,
-    protein: 20,
-    fat: 30,
-  });
-  const { data: row, error } = await a.db
-    .from("profiles")
-    .insert({ user_id: a.id, data: test })
-    .select("id")
-    .single();
-  ensure(!error && row);
+  ensure(!b || b.id !== a.id);
+  const sample = checkpointData(catalogue.find((r) => r.id === "sr-169757"));
+  const created = new Map<Table, string>();
+  for (const table of tables) {
+    const preflight = await a.db
+      .from(table)
+      .select("id", { head: true, count: "exact" })
+      .eq("user_id", a.id);
+    if (preflight.error || preflight.count !== 0) {
+      console.log(
+        "Refusing writes: test account A must have no existing private records.",
+      );
+      throw Error();
+    }
+  }
   try {
+    for (const table of tables) {
+      const data = schemas[table].parse(sample[table]);
+      const result = await a.db
+        .from(table)
+        .insert({ user_id: a.id, data })
+        .select("id")
+        .single();
+      ensure(!result.error && result.data);
+      created.set(table, result.data.id);
+    }
     const again = await login("A");
-    const read = await again.db
-      .from("profiles")
-      .select("data")
-      .eq("id", row.id)
-      .single();
-    ensure(!read.error && read.data.data.name === test.name);
-    report("Onboarding profile persisted after fresh sign-in", true);
-    const other = await b.db.from("profiles").select("id").eq("id", row.id);
-    ensure(!other.error && other.data.length === 0);
-    report("B cannot read A's test profile", true);
+    for (const [table, id] of created) {
+      const read = await again.db
+        .from(table)
+        .select("data")
+        .eq("id", id)
+        .single();
+      ensure(!read.error && read.data);
+      const parsed = schemas[table].parse(read.data.data);
+      report(
+        "Persisted " + table,
+        JSON.stringify(parsed) ===
+          JSON.stringify(schemas[table].parse(sample[table])),
+      );
+      if (!b) continue;
+      const other = b.db.from(table);
+      const readOther = await other.select("id").eq("id", id);
+      const updateOther = await other
+        .update({ data: sample[table] })
+        .eq("id", id)
+        .select("id");
+      const deleteOther = await other.delete().eq("id", id).select("id");
+      report(
+        "B blocked from reading, updating and deleting A's " + table,
+        [readOther, updateOther, deleteOther].every(
+          (result) => !result.error && result.data?.length === 0,
+        ),
+      );
+    }
+    ensure(b);
   } finally {
-    const removed = await a.db
-      .from("profiles")
-      .delete()
-      .eq("id", row.id)
-      .eq("user_id", a.id)
-      .select("id")
-      .single();
-    report(
-      "Temporary test profile removed",
-      !removed.error && removed.data?.id === row.id,
-    );
+    for (const [table, id] of [...created].reverse()) {
+      const cleanup = await a.db
+        .from(table)
+        .delete()
+        .eq("user_id", a.id)
+        .eq("id", id)
+        .select("id")
+        .single();
+      report(
+        "Removed temporary " + table,
+        !cleanup.error && cleanup.data?.id === id,
+      );
+    }
   }
 }
 report("Supabase publishable key configured", !!key);
