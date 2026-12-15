@@ -1,8 +1,16 @@
 import { AnimatedValue } from "@/components/ui/progress";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowUpRight,
+  CircleCheck,
+  CircleDashed,
+  TriangleAlert,
+  CircleHelp,
+  Flame,
+  Droplets,
+  Dumbbell,
+  ChartNoAxesCombined,
   Check,
   ChevronRight,
   Copy,
@@ -61,8 +69,17 @@ function Metric({
     goal = limit ?? plan.intake[k],
     pct = goal && v != null ? (100 * v) / goal : null;
   const label = status(k, a, plan);
+  const reduced = useReducedMotion();
+  const warning = label.includes("limit") && label !== "Below limit";
+  const Indicator = warning
+    ? TriangleAlert
+    : label === "Insufficient data" || label === "No reference"
+      ? CircleHelp
+      : label === "Reference reached"
+        ? CircleCheck
+        : CircleDashed;
   return (
-    <button className="metric" onClick={() => inspect(k)}>
+    <button data-nutrient={k} className="metric" onClick={() => inspect(k)}>
       <span className="row">
         <strong>
           {defs[k][0]}
@@ -77,18 +94,15 @@ function Metric({
       {goal && (
         <span className="track">
           <motion.span
-            initial={{ width: 0 }}
+            initial={reduced ? false : { width: 0 }}
+            transition={{ duration: reduced ? 0 : 0.45 }}
             animate={{ width: Math.min(100, pct ?? 0) + "%" }}
           />
         </span>
       )}
       {full && (
-        <small
-          className={
-            label.includes("limit") && label !== "Below limit" ? "warn" : ""
-          }
-        >
-          {label} · {a.count[k]}/{a.size} foods
+        <small className={warning ? "warn" : ""}>
+          <Indicator aria-hidden /> {label} · {a.count[k]}/{a.size} foods
           {pct != null && goal
             ? " · " +
               fmt(pct) +
@@ -108,43 +122,62 @@ function Energy({ inspect }: { inspect: (k: Key) => void }) {
     goal = plan.intake.energy,
     v = a.sum.energy,
     pct = goal && v != null ? v / goal : null;
+  const reduced = useReducedMotion(),
+    incomplete = a.count.energy !== a.size;
   return (
-    <section className="panel">
-      <h2>Calories</h2>
+    <section className="panel energy">
+      <h2>
+        <Flame aria-hidden /> Calories
+      </h2>
       <button className="energyRing" onClick={() => inspect("energy")}>
-        <svg viewBox="0 0 180 180">
+        <svg aria-hidden viewBox="0 0 180 180">
+          <defs>
+            <linearGradient id="cherry" x1="0" y1="0" x2="1" y2="1">
+              <stop stopColor="var(--ring)" />
+              <stop offset="1" stopColor="var(--accent)" />
+            </linearGradient>
+          </defs>
           <circle cx="90" cy="90" r="80" stroke="var(--border)" />
           {!!pct && (
             <motion.circle
               cx="90"
               cy="90"
               r="80"
-              stroke="var(--accent)"
+              stroke="url(#cherry)"
               strokeLinecap="round"
-              initial={{ pathLength: 0 }}
+              initial={reduced ? false : { pathLength: 0 }}
               animate={{ pathLength: Math.min(1, pct ?? 0) }}
-              transition={{ duration: 0.75 }}
+              transition={{ duration: reduced ? 0 : 0.75 }}
             />
           )}
         </svg>
         <span>
           <small>Consumed</small>
-          {v == null ? <strong>—</strong> : <AnimatedValue key={v} value={v} />}
+          {v == null ? <strong>—</strong> : <AnimatedValue value={v} />}
           <small>{goal ? "/ " + fmt(goal) : ""} kcal</small>
         </span>
       </button>
-      <small className="text-center">
-        {pct != null ? fmt(100 * pct) + "% of target · " : ""}
-        {a.size
-          ? a.count.energy + "/" + a.size + " foods reported"
-          : "No foods logged yet"}
-      </small>
+      <div className="energyNote">
+        {pct != null && goal != null && v != null && !incomplete && (
+          <strong>
+            {fmt(Math.abs(goal - v))} kcal{" "}
+            {goal >= v ? "remaining" : "over target"}
+          </strong>
+        )}
+        <small>
+          {incomplete && a.size > 0 ? "Partial · " : ""}
+          {pct != null ? fmt(100 * pct) + "% of target · " : ""}
+          {a.size
+            ? a.count.energy + "/" + a.size + " foods reported"
+            : "No foods logged yet"}
+        </small>
+      </div>
     </section>
   );
 }
 function Overview() {
   const [k, set] = useState<Key>(),
-    { go } = useApp();
+    { go, daily: a } = useApp();
   return (
     <div className="three overview">
       <Energy inspect={set} />
@@ -155,7 +188,7 @@ function Overview() {
             onClick={() => go(i ? "nutrition/micros" : "nutrition/macros")}
           >
             <h2>{title}</h2>
-            <ArrowUpRight />
+            <ArrowUpRight aria-hidden />
           </button>
           {(i
             ? (["iron", "calcium", "d", "b12"] as Key[])
@@ -163,6 +196,17 @@ function Overview() {
           ).map((key) => (
             <Metric k={key} key={key} inspect={set} />
           ))}
+          {i === 1 && (
+            <button className="coverage" onClick={() => go("nutrition/micros")}>
+              {a.size
+                ? micros.filter((k) => a.count[k] === a.size).length +
+                  " of " +
+                  micros.length +
+                  " micronutrients reported by all foods"
+                : "Explore all " + micros.length + " micronutrients"}
+              <ChevronRight aria-hidden />
+            </button>
+          )}
         </section>
       ))}
       {k && <Breakdown k={k} close={() => set(undefined)} />}
@@ -279,31 +323,36 @@ export function Trends({
   const goal = plan.limits[k] ?? plan.intake[k],
     unit = defs[k][1],
     valid = days >= 1 && days <= 366;
-  const complete = new Set(db.diary_days.map((r) => r.data.date));
-  const grouped = new Map<string, Store["diary_entries"]>();
-  for (const row of db.diary_entries) {
-    const d = row.data.date;
-    if (d < first || d > last) continue;
-    if (!grouped.has(d)) grouped.set(d, []);
-    grouped.get(d)!.push(row);
-  }
-  const data = Array.from({ length: valid ? days : 0 }, (_, i) => {
-    const date = move(first, i),
-      a = total(grouped.get(date) ?? []);
-    return {
-      date,
-      value: !a.size && complete.has(date) ? 0 : (a.sum[k] ?? null),
-      partial: !complete.has(date) || a.count[k] !== a.size,
-    };
-  });
+  const data = useMemo(() => {
+    const complete = new Set(db.diary_days.map((r) => r.data.date));
+    const grouped = new Map<string, Store["diary_entries"]>();
+    for (const row of db.diary_entries) {
+      const d = row.data.date;
+      if (d < first || d > last) continue;
+      if (!grouped.has(d)) grouped.set(d, []);
+      grouped.get(d)!.push(row);
+    }
+    return Array.from({ length: valid ? days : 0 }, (_, i) => {
+      const date = move(first, i),
+        a = total(grouped.get(date) ?? []);
+      return {
+        date,
+        value: !a.size && complete.has(date) ? 0 : (a.sum[k] ?? null),
+        partial: !complete.has(date) || a.count[k] !== a.size,
+      };
+    });
+  }, [db.diary_days, db.diary_entries, days, first, last, k, valid]);
   const reported = data.filter((d) => !d.partial && d.value != null),
     avg = reported.length
       ? reported.reduce((s, d) => s + d.value!, 0) / reported.length
       : null;
   return (
     <section className="panel stack">
-      <h2>{defs[k][0]} trends</h2>
-      <div className="fields">
+      <h2 className="trendTitle">
+        <ChartNoAxesCombined aria-hidden />
+        {defs[k][0]} trends
+      </h2>
+      <div className="fields trendFilters">
         {!fixed && (
           <label>
             Nutrient
@@ -344,18 +393,20 @@ export function Trends({
       ) : (
         <>
           <Chart data={data} unit={unit} target={goal} />
-          <small>
-            Average {fmt(avg)} {unit} · {reported.length}/{days} complete days
-            {goal
-              ? " · dashed line = current " +
-                (plan.limits[k] ? "limit " : "target ") +
-                fmt(goal) +
-                " " +
-                unit
-              : ""}
-            . Bars include partial values. Mark days complete in Diary to
-            include them in averages.
-          </small>
+          {data.some((d) => d.value != null) && (
+            <small>
+              Average {fmt(avg)} {unit} · {reported.length}/{days} complete days
+              {goal
+                ? " · dashed line = current " +
+                  (plan.limits[k] ? "limit " : "target ") +
+                  fmt(goal) +
+                  " " +
+                  unit
+                : ""}
+              . Bars include partial values. Mark days complete in Diary to
+              include them in averages.
+            </small>
+          )}
           <details>
             <summary>Daily values & coverage</summary>
             {data.map((d) => (
@@ -383,7 +434,7 @@ function MealList({ detail = false }: { detail?: boolean }) {
     (r) => r.data.date === move(date, -1),
   );
   return (
-    <section className="panel">
+    <section className="panel meals">
       <div className="row">
         <h2>Meals</h2>
         <Button variant="ghost" onClick={() => log({})}>
@@ -408,10 +459,23 @@ function MealList({ detail = false }: { detail?: boolean }) {
               onClick={() => (detail ? log({ meal }) : go("diary"))}
             >
               <span className="flex gap-3 items-center">
-                <Icon />
-                {meal}
+                <span className="mealIcon">
+                  <Icon aria-hidden />
+                </span>
+                <span className="text-left truncate">
+                  {meal}
+                  {!detail && (
+                    <small className="truncate">
+                      {rows.length
+                        ? rows
+                            .map((r) => r.data.food.name.split(",")[0])
+                            .join(" · ")
+                        : "No foods logged"}
+                    </small>
+                  )}
+                </span>
               </span>
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-2 shrink-0">
                 {rows.length
                   ? fmt(a.sum.energy) +
                     " kcal" +
@@ -491,7 +555,7 @@ export function Diary() {
   );
 }
 export function Dashboard() {
-  const { p, day, daily: a, db, go, date, log } = useApp();
+  const { p, db, go, date, log } = useApp();
   const hour = Number(
     new Intl.DateTimeFormat("en-GB", {
       hour: "2-digit",
@@ -506,20 +570,13 @@ export function Dashboard() {
           Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"},{" "}
           {p.name.split(" ")[0]}.
         </h1>
-        <button className="coverage" onClick={() => go("nutrition/micros")}>
-          {day.length
-            ? micros.filter((k) => a.count[k] === day.length).length +
-              " of " +
-              micros.length +
-              " micronutrients reported by all logged foods."
-            : "Explore your 29 micronutrients"}
-          <ChevronRight />
-        </button>
+        <p>Your daily nutrition at a glance</p>
       </div>
-      <Button className="mobile" onClick={() => log({})}>
-        <Plus /> Add food
-      </Button>
       <Overview />
+      <div className="two diaryInsights">
+        <MealList />
+        <Trends />
+      </div>
       {!!p.modules.length && (
         <div className="lifestyleSummary">
           {p.modules.map((m) => {
@@ -528,7 +585,16 @@ export function Dashboard() {
               work = db.workout_sessions.filter((r) => r.data.date === date);
             return (
               <button className="panel text-left" key={m} onClick={() => go(m)}>
-                <h2 className="capitalize">{m}</h2>
+                <h2 className="capitalize">
+                  {m === "hydration" ? (
+                    <Droplets />
+                  ) : m === "sleep" ? (
+                    <Moon />
+                  ) : (
+                    <Dumbbell />
+                  )}
+                  {m}
+                </h2>
                 <p>
                   {m === "hydration"
                     ? fmt(
@@ -557,10 +623,7 @@ export function Dashboard() {
           })}
         </div>
       )}
-      <div className="two">
-        <MealList />
-        <Trends />
-      </div>
+
       <section className="panel">
         <h2>Recent foods</h2>
         {db.diary_entries.slice(0, 4).map((r) => (
@@ -580,7 +643,9 @@ export function Dashboard() {
             <Plus />
           </button>
         ))}
-        {!db.diary_entries.length && <p>No foods logged yet.</p>}
+        {!db.diary_entries.length && (
+          <p className="empty">Log a food to repeat its portion here.</p>
+        )}
       </section>
     </>
   );
@@ -588,6 +653,7 @@ export function Dashboard() {
 export function Nutrition({ path }: { path: string }) {
   const { go, daily: a } = useApp(),
     [inspect, set] = useState<Key>(),
+    [group, filter] = useState("All"),
     reduced = useReducedMotion();
   const distribution = [a.sum.protein, a.sum.carbs, a.sum.fat].map((v, i) =>
       v == null ? null : v * (i === 2 ? 9 : 4),
@@ -614,7 +680,7 @@ export function Nutrition({ path }: { path: string }) {
               <div>
                 <h2>Energy from macros</h2>
                 {distribution.map((v, i) => (
-                  <div key={i}>
+                  <div key={i} data-nutrient={macros[i + 1]}>
                     {defs[macros[i + 1]][0]} · {fmt((v! * 100) / sum)}%
                     <div className="track">
                       <motion.span
@@ -630,20 +696,51 @@ export function Nutrition({ path }: { path: string }) {
             Totals include reported amounts only. A dash means unavailable.
             Select a nutrient to see contributions.
           </small>
-          {(path.endsWith("macros") ? macros : micros).map((k) => (
-            <div key={k}>
-              {["a", "calcium", "choline"].includes(k) && (
-                <h2>
-                  {k === "a"
-                    ? "Vitamins"
-                    : k === "calcium"
-                      ? "Minerals"
-                      : "Other"}
-                </h2>
-              )}
-              <Metric k={k} inspect={set} full />
+          {path.endsWith("micros") && (
+            <div
+              className="tabs categories"
+              role="group"
+              aria-label="Nutrient category"
+            >
+              {["All", "Vitamins", "Minerals", "Other"].map((s) => (
+                <button
+                  key={s}
+                  aria-pressed={group === s}
+                  onClick={() => filter(s)}
+                >
+                  {s}
+                </button>
+              ))}
             </div>
-          ))}
+          )}
+          <div className="nutrientGrid">
+            {(path.endsWith("macros")
+              ? macros
+              : micros.filter(
+                  (k, i) =>
+                    group === "All" ||
+                    group ===
+                      (k === "choline"
+                        ? "Other"
+                        : i < micros.indexOf("calcium")
+                          ? "Vitamins"
+                          : "Minerals"),
+                )
+            ).map((k) => (
+              <div key={k}>
+                {["a", "calcium", "choline"].includes(k) && (
+                  <h2>
+                    {k === "a"
+                      ? "Vitamins"
+                      : k === "calcium"
+                        ? "Minerals"
+                        : "Other"}
+                  </h2>
+                )}
+                <Metric k={k} inspect={set} full />
+              </div>
+            ))}
+          </div>
         </section>
       )}
       <Trends />

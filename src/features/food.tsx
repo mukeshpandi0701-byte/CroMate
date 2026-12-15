@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useLayoutEffect } from "react";
 import {
   matchScore,
   templates,
@@ -49,16 +49,24 @@ function Picker({
     [status, message] = useState("");
   const [draft, build] = useState<Template>(),
     request = useRef(0);
+  function setSource(s: string) {
+    request.current++;
+    select(s);
+    results([]);
+    message("");
+  }
   const fav = db.food_favourites,
     recent = db.diary_entries.slice(0, 8).map((r) => r.data.food),
     items =
       source === "Library"
         ? [...fav.map((r) => r.data), ...recent, ...foods]
-        : source === "Favourites"
-          ? fav.map((r) => r.data)
-          : source === "Recent"
-            ? db.diary_entries.map((r) => r.data.food)
-            : null;
+        : source === "Recipes"
+          ? foods.filter((f) => f.category === "Recipe")
+          : source === "Favourites"
+            ? fav.map((r) => r.data)
+            : source === "Recent"
+              ? db.diary_entries.map((r) => r.data.food)
+              : null;
   const list = items ? searchFoods(items, q) : remote;
   const matches =
     !ingredient && source === "Library" && q.trim()
@@ -113,15 +121,36 @@ function Picker({
         </div>
         <Select
           label="Source"
-          items={["Library", "Recent", "Favourites", "USDA", "Open Food Facts"]}
+          items={[
+            "Library",
+            "Recipes",
+            "Recent",
+            "Favourites",
+            "USDA",
+            "Open Food Facts",
+          ]}
           value={source}
-          onChange={(e) => {
-            request.current++;
-            select(e.target.value);
-            results([]);
-            message("");
-          }}
+          onChange={(e) => setSource(e.target.value)}
         />
+        <div
+          role="group"
+          aria-label="Quick sources"
+          className="tabs categories"
+        >
+          {["Library", "Recent", "Favourites", "Recipes"].map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={source === s}
+              onClick={() => setSource(s)}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+        {source === "Library" && (
+          <small>Search in English, Tamil or Tanglish · தயிர் / thayir</small>
+        )}
       </form>
       {!items && (
         <small role="status">
@@ -319,6 +348,15 @@ export function Logger({
     ),
     [meal, setMeal] = useState(entry?.data.meal ?? options.meal ?? "Breakfast"),
     [unit, select] = useState(serving ? "serving" : "g");
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    if (!f || initial) return;
+    const sheet = form.current?.closest(".sheet");
+    sheet?.scrollTo(0, 0);
+    form.current
+      ?.querySelector<HTMLInputElement>("input")
+      ?.focus({ preventScroll: true });
+  }, [f, initial]);
   const grams =
     Number(qty) *
     (f?.servings.find((s) => s.unit === unit)?.grams ??
@@ -345,7 +383,8 @@ export function Logger({
         />
       ) : (
         <form
-          className="stack"
+          ref={form}
+          className="stack logForm"
           onSubmit={async (e) => {
             e.preventDefault();
             const d = Object.fromEntries(new FormData(e.currentTarget));
@@ -368,6 +407,7 @@ export function Logger({
           <div className="fields">
             <Field
               label="Quantity"
+              inputMode="decimal"
               type="number"
               value={qty}
               step="any"
@@ -384,6 +424,25 @@ export function Logger({
               }}
               items={["g", "oz", ...f.servings.map((s) => s.unit)]}
             />
+            <div
+              className="tabs mealOptions weights"
+              role="group"
+              aria-label="Quick weights"
+            >
+              {[50, 100, 150, 200].map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  aria-pressed={unit === "g" && Number(qty) === g}
+                  onClick={() => {
+                    select("g");
+                    set(String(g));
+                  }}
+                >
+                  {g} g
+                </button>
+              ))}
+            </div>
             <Field
               label="Meal"
               name="meal"
@@ -407,7 +466,7 @@ export function Logger({
               label="Date"
               name="date"
               type="date"
-              defaultValue={date}
+              defaultValue={entry?.data.date ?? date}
               required
             />
           </div>
@@ -425,7 +484,7 @@ export function Logger({
           </div>
           {n && (
             <>
-              <div className="panel">
+              <div className="preview" role="status">
                 <strong>
                   {fmt(grams)} g · {fmt(n.energy)} kcal
                 </strong>
@@ -434,7 +493,9 @@ export function Logger({
                   {fmt(n.fat)} g
                 </small>
               </div>
-              <Button>{entry ? "Save entry" : "Add to diary"}</Button>
+              <Button className="logAction">
+                {entry ? "Save entry" : "Add to diary"}
+              </Button>
               <details>
                 <summary>
                   Nutrition · {keys.filter((k) => n[k] != null).length} of{" "}

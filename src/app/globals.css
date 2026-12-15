@@ -1,6 +1,17 @@
 @import "tailwindcss";
+
 :root {
   --bg: #0c0c0e;
+  --ring: #ff9eac;
+  --carbs: #dfa27a;
+  --fat: #c4a5e3;
+  --fibre: #d7c494;
+  --shadow: 0 10px 34px #0002;
+  --highlight: #fff1;
+  --silk-strength: 0.85;
+  --focus: #ffa5b7;
+  --ease: 180ms ease;
+  --elevation: 0 16px 65px #0004;
   --surface: #161619;
   --raised: #1e1e22;
   --brand: #a62d46;
@@ -18,6 +29,15 @@
   color-scheme: dark;
 }
 body:has([data-theme="Light"]) {
+  --ring: #cf526c;
+  --carbs: #995123;
+  --fat: #82559c;
+  --fibre: #806410;
+  --shadow: 0 6px 24px #5a1e2b0b;
+  --highlight: #fff9;
+  --silk-strength: 0.38;
+  --focus: var(--brand);
+  --elevation: 0 16px 65px #5a1e2b26;
   --bg: #f6f0e6;
   --surface: #fffcf8;
   --raised: #f4ede6;
@@ -30,7 +50,16 @@ body:has([data-theme="Light"]) {
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
-  body:has([data-theme="System"]) {
+  body:not(:has([data-theme="Dark"])) {
+    --ring: #cf526c;
+    --carbs: #995123;
+    --fat: #82559c;
+    --fibre: #806410;
+    --shadow: 0 6px 24px #5a1e2b0b;
+    --highlight: #fff9;
+    --silk-strength: 0.38;
+    --focus: var(--brand);
+    --elevation: 0 16px 65px #5a1e2b26;
     --bg: #f6f0e6;
     --surface: #fffcf8;
     --raised: #f4ede6;
@@ -85,7 +114,7 @@ summary:hover,
   color: var(--accent-text);
 }
 :focus-visible {
-  outline: 3px solid var(--accent-text);
+  outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
 svg.lucide {
@@ -510,7 +539,7 @@ nav button[aria-current],
 .track > span {
   display: block;
   height: 100%;
-  background: var(--accent);
+  background: var(--meter, var(--accent));
   border-radius: inherit;
 }
 .energyRing {
@@ -581,7 +610,7 @@ nav button[aria-current],
 @media (max-width: 979px) {
   .overview .panel:first-child {
     display: grid;
-    grid-template-columns: minmax(110px, 40%) 1fr;
+    grid-template-columns: minmax(110px, 43%) 1fr;
     gap: 8px 14px;
     align-items: end;
   }
@@ -597,13 +626,11 @@ nav button[aria-current],
   .overview .energyRing small {
     font-size: 11px;
   }
-  .overview .panel:first-child > small {
+  .overview .panel:first-child > .energyNote {
     text-align: left;
     align-self: start;
   }
-  .overview .panel:nth-child(3) {
-    grid-row: 2;
-  }
+
   .overview .stack {
     gap: 6px;
   }

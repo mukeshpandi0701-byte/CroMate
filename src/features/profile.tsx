@@ -27,6 +27,15 @@ export function ProfileForm({
 }) {
   const p = row?.data,
     imperial = p?.units === "Imperial";
+  const [step, change] = useState(0);
+  function navigate(index: number) {
+    change(index);
+    set("");
+    requestAnimationFrame(() => {
+      document.getElementById("profileTitle")?.focus();
+      window.scrollTo(0, 0);
+    });
+  }
   const [imp, setImp] = useState(imperial),
     [error, set] = useState("");
   const {
@@ -60,9 +69,24 @@ export function ProfileForm({
   const units = register("units");
   return (
     <div className="stack">
-      <h1>
-        {settings ? "Settings" : p ? "Your profile" : "Tell us about you"}
+      <h1 id="profileTitle" tabIndex={-1}>
+        {settings
+          ? "Settings"
+          : p
+            ? "Your profile"
+            : ["Tell us about you", "Your nutrition plan", "Make it yours"][
+                step
+              ]}
       </h1>
+      {!p && (
+        <div className="steps" role="status">
+          <span>
+            Step {step + 1} of 3 ·{" "}
+            {["Personal details", "Daily targets", "Optional extras"][step]}
+          </span>
+          <progress value={step + 1} max={3} aria-label="Setup progress" />
+        </div>
+      )}
       {plan && (
         <div className="panel">
           <h2>Current estimates</h2>
@@ -78,8 +102,23 @@ export function ProfileForm({
         </div>
       )}
       <form
+        onInvalid={(e) => {
+          if (!p) {
+            const section = (e.target as HTMLElement).closest("section");
+            if (section?.hidden)
+              navigate(
+                Array.from(e.currentTarget.querySelectorAll("section")).indexOf(
+                  section,
+                ),
+              );
+          }
+        }}
         className="stack"
-        onSubmit={handleSubmit(async (data) => {
+        onSubmit={handleSubmit(async (data, event) => {
+          if (!p && step < 2) {
+            navigate(step + 1);
+            return;
+          }
           const parsed = profile.safeParse({
             ...data,
             modules: data.modules || [],
@@ -91,13 +130,38 @@ export function ProfileForm({
           });
           if (!parsed.success) {
             const issue = parsed.error.issues[0];
-            set(issue.path.join(" ") + " " + issue.message);
+            const key = String(issue.path[0] ?? "");
+            const index = [
+              "adjust",
+              "protein",
+              "fat",
+              "fibre",
+              "energy",
+              "standard",
+              "goal",
+              "",
+            ].includes(key)
+              ? 1
+              : key === "water"
+                ? 2
+                : 0;
+            if (!p) navigate(index);
+            set((key ? key + " · " : "") + issue.message);
+            const form = event?.target;
+            requestAnimationFrame(() => {
+              if (form instanceof HTMLFormElement)
+                form
+                  .querySelector<HTMLElement>(
+                    '[name="' + (key || "goal") + '"]',
+                  )
+                  ?.focus();
+            });
             return;
           }
           if (await save("profiles", parsed.data, row?.id)) done();
         })}
       >
-        <section className="panel stack">
+        <section hidden={!p && step !== 0} className="panel stack setupStep">
           <h2>Personal details</h2>
           <div className="fields">
             <Field label="Display name" required {...register("name")} />
@@ -176,8 +240,12 @@ export function ProfileForm({
             targets
           </label>
         </section>
-        <section className="panel stack">
+        <section hidden={!p && step !== 1} className="panel stack setupStep">
           <h2>Daily targets</h2>
+          <p>
+            We estimate resting energy with Mifflin–St Jeor, then use your
+            activity level and goal to estimate daily calories.
+          </p>
           <Select
             label="Nutrient reference"
             items={standards}
@@ -224,8 +292,12 @@ export function ProfileForm({
             for adults only.
           </small>
         </section>
-        <section className="panel stack">
+        <section hidden={!p && step !== 2} className="panel stack setupStep">
           <h2>Optional lifestyle tracking</h2>
+          <p>
+            Keep your diary focused on nutrition or choose any extras. You can
+            change these in Settings.
+          </p>
           <div className="flex gap-5 flex-wrap">
             {modules.map((m) => (
               <label key={m} className="check capitalize">
@@ -242,9 +314,24 @@ export function ProfileForm({
           <small>Turning a module off hides it and keeps its history.</small>
         </section>
         {error && <p role="alert">{error}</p>}
-        <Button disabled={isSubmitting}>
-          {p ? "Save changes" : "Continue to dashboard"}
-        </Button>
+        <div className="row actions">
+          {!p && step > 0 && (
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => navigate(step - 1)}
+            >
+              Back
+            </Button>
+          )}
+          <Button disabled={isSubmitting}>
+            {p
+              ? "Save changes"
+              : step < 2
+                ? "Continue"
+                : "Continue to dashboard"}
+          </Button>
+        </div>
       </form>
       <section className="panel stack">
         <Privacy />

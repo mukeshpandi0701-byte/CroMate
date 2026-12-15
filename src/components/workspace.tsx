@@ -3,6 +3,9 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { usePathname } from "next/navigation";
 import {
   BookOpen,
+  ArrowLeft,
+  CircleCheck,
+  CalendarDays,
   ChartSpline,
   ChefHat,
   ChevronLeft,
@@ -20,7 +23,7 @@ import {
   Utensils,
   X,
 } from "lucide-react";
-import { motion, MotionConfig } from "motion/react";
+import { motion, MotionConfig, useReducedMotion } from "motion/react";
 import { Brand, Button, notice, Sheet } from "./ui";
 import { Context, type Log } from "./context";
 import {
@@ -49,6 +52,7 @@ const links = {
   settings: Settings,
 };
 export function Workspace() {
+  const reduced = useReducedMotion();
   const [db, set] = useState<Store>(),
     [error, fail] = useState(""),
     [selected, pick] = useState(""),
@@ -185,7 +189,9 @@ export function Workspace() {
       <main className="auth">
         <div className="stack">
           <Brand />
-          <div role="status">{error || "Opening your diary…"}</div>
+          <div role="status" className={error ? "" : "loading"}>
+            {error || "Opening your diary…"}
+          </div>
           {error && <Button onClick={() => location.reload()}>Retry</Button>}
         </div>
       </main>
@@ -193,16 +199,20 @@ export function Workspace() {
   const message = toast && (
     <motion.div
       role="status"
-      className="toast"
-      initial={{ opacity: 0 }}
+      key={toast}
+      className="toast row"
+      initial={reduced ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
     >
+      {["Diary updated", "Saved", "Removed"].includes(toast) && (
+        <CircleCheck aria-hidden />
+      )}
       {toast}
     </motion.div>
   );
   if (!p || path === "onboarding")
     return (
-      <main className="onboard stack">
+      <main className="onboard stack" data-theme={p?.theme}>
         <Brand />
         <ProfileForm
           save={save}
@@ -229,11 +239,20 @@ export function Workspace() {
           aria-current={path.split("/")[0] === s ? "page" : undefined}
           onClick={() => go(s)}
         >
+          {path.split("/")[0] === s && (
+            <motion.i
+              aria-hidden
+              className="activeMark"
+              layoutId={mobile ? "tab" : menu ? undefined : "sidebar"}
+              transition={{ duration: reduced ? 0 : 0.2 }}
+            />
+          )}
           <Icon />
           <span>{s}</span>
         </button>
       ));
   }
+  const mobileLinks = nav(true);
   const edit = ["profile", "settings"].includes(path);
   return (
     <Context.Provider
@@ -257,23 +276,35 @@ export function Workspace() {
           className={"app " + (collapsed ? "compact" : "")}
           data-theme={p.theme}
         >
-          <aside>
+          <aside aria-label="Workspace">
             <Brand />
             <button
               className="icon"
               aria-label="Toggle sidebar"
+              aria-expanded={!collapsed}
               onClick={() => toggle(!collapsed)}
             >
               <PanelLeft />
             </button>
-            <nav>{nav()}</nav>
+            <nav aria-label="Primary">{nav()}</nav>
           </aside>
           <main className="content stack">
             <header className="row">
               <div className="mobile">
-                <Brand />
+                {path === "dashboard" ? (
+                  <Brand />
+                ) : (
+                  <button
+                    className="icon"
+                    aria-label="Back to dashboard"
+                    onClick={() => go("dashboard")}
+                  >
+                    <ArrowLeft />
+                  </button>
+                )}
               </div>
               <div className="date">
+                <CalendarDays aria-hidden />
                 <button
                   className="icon"
                   aria-label="Previous day"
@@ -325,7 +356,7 @@ export function Workspace() {
               key={path}
               initial={{ opacity: 0, y: 7 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22 }}
+              transition={{ duration: reduced ? 0 : 0.22 }}
             >
               {edit ? (
                 <ProfileForm
@@ -352,16 +383,28 @@ export function Workspace() {
             </motion.div>
             <footer>{notice}</footer>
           </main>
-          <nav className="bottom">
-            {nav(true)}
-            <button onClick={() => open(true)}>
+          <nav className="bottom" aria-label="Primary">
+            {mobileLinks.slice(0, 2)}
+            <button
+              className="quickLog"
+              aria-label="Add food"
+              onClick={() => log({})}
+            >
+              <Plus />
+            </button>
+            {mobileLinks.slice(2)}
+            <button
+              aria-expanded={menu}
+              aria-haspopup="dialog"
+              onClick={() => open(true)}
+            >
               <Menu />
               More
             </button>
           </nav>
           {menu && (
             <Sheet title="Explore" close={() => open(false)}>
-              <nav className="more">{nav()}</nav>
+              <nav className="more">{nav().slice(4)}</nav>
             </Sheet>
           )}
           {modal && <Logger options={modal} close={() => log(undefined)} />}

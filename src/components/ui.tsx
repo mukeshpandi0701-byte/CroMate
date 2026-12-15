@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 export { Button } from "./ui/button";
 import * as Dialog from "@radix-ui/react-dialog";
 
 import { X } from "lucide-react";
-import { motion, MotionConfig } from "motion/react";
+import { motion, MotionConfig, useReducedMotion } from "motion/react";
 
 export function Worker() {
   useEffect(() => {
@@ -42,6 +42,8 @@ export function Sheet({
   close: () => void;
   children: ReactNode;
 }) {
+  const [trigger] = useState(() => document.activeElement);
+  const reduced = useReducedMotion();
   return (
     <Dialog.Root
       open
@@ -51,14 +53,24 @@ export function Sheet({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
-        <Dialog.Content aria-describedby={undefined} className="sheet">
+        <Dialog.Content
+          onCloseAutoFocus={(e) => {
+            if (trigger instanceof HTMLElement && trigger.isConnected) {
+              e.preventDefault();
+              trigger.focus({ preventScroll: true });
+            }
+          }}
+          aria-describedby={undefined}
+          className="sheet"
+        >
           <MotionConfig reducedMotion="user">
             <motion.div
-              initial={{ y: 24, opacity: 0 }}
+              initial={reduced ? false : { y: 24, opacity: 0 }}
+              transition={{ duration: 0.2 }}
               animate={{ y: 0, opacity: 1 }}
               className="stack"
             >
-              <div className="row">
+              <div className="row sheetTitle">
                 <Dialog.Title>{title}</Dialog.Title>
                 <Dialog.Close className="icon" aria-label="Close">
                   <X />

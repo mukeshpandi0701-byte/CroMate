@@ -21,9 +21,15 @@ export function Chart({
 }) {
   const reduced = useReducedMotion();
   if (!data.some((d) => d.value != null))
-    return <p>No reported values in this period.</p>;
+    return <p className="empty">No reported values in this period.</p>;
   return (
-    <div className="chart">
+    <div
+      className="chart"
+      role="group"
+      aria-label={
+        "Daily values in " + unit + ". Use arrow keys to explore dates."
+      }
+    >
       <ResponsiveContainer width="100%" height={200}>
         <BarChart data={data}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
@@ -34,12 +40,27 @@ export function Chart({
           />
           <YAxis width={55} tick={{ fill: "var(--muted)" }} />
           <Tooltip
-            contentStyle={{
-              background: "var(--raised)",
-              borderColor: "var(--border)",
-            }}
+            isAnimationActive={!reduced}
+            filterNull={false}
             cursor={{ fill: "var(--border)" }}
-            formatter={(v) => [fmt(Number(v)), unit]}
+            content={({ active, label }) => {
+              const d = active
+                ? data.find((row) => row.date === label)
+                : undefined;
+              return d ? (
+                <div className="chartTip" role="status">
+                  <strong>{d.date}</strong>
+                  <div>
+                    {d.value == null
+                      ? "No data"
+                      : fmt(d.value) +
+                        " " +
+                        unit +
+                        (d.partial ? " · Partial" : "")}
+                  </div>
+                </div>
+              ) : null;
+            }}
           />
           {target && (
             <ReferenceLine

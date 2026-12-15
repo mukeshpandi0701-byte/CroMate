@@ -48,6 +48,12 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await field("Age ·").fill("30");
   await field("Height").fill("170");
   await field("Current weight").fill("65");
+  await button("Continue").click();
+  await expect(page.getByText(/Step 2 of 3/)).toBeVisible();
+  await button("Back").click();
+  await expect(field("Display name")).toHaveValue("Alex");
+  await button("Continue").click();
+  await button("Continue").click();
   await page.locator("input[value=hydration]").check();
   await button("Continue to dashboard").click();
   await expect(page.getByText(/Good .*Alex/)).toBeVisible();
@@ -98,7 +104,8 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
       "Rice, white, long-grain, regular, unenriched, cooked without salt",
     )
     .click();
-  await field("Quantity").fill("50");
+  await button("50 g").click();
+  await expect(field("Quantity")).toHaveValue("50");
   await expect(page.getByText("50 g · 65 kcal")).toBeVisible();
   await button("Add to diary").click();
   await button("diary").click();
@@ -138,6 +145,10 @@ test("mobile onboarding, navigation, logging, recipes, preferences and logout wi
   await audit("light");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: /micronutrients reported/ }).click();
+  await button("Minerals").click();
+  await expect(
+    page.locator("button.metric").filter({ hasText: "Vitamin D" }),
+  ).toHaveCount(0);
   await page.locator("button.metric").filter({ hasText: "Iron" }).click();
   await expect(page.getByText(/ICMR-NIN 2020 · RDA/)).toBeVisible();
   await page.keyboard.press("Escape");

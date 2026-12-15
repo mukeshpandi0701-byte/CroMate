@@ -25,6 +25,7 @@ export function AuthForm({ action }: { action: keyof typeof actions }) {
         )
           return;
         const body = Object.fromEntries(new FormData(e.currentTarget));
+        set("");
         busy(true);
         try {
           const r = await fetch("/api/auth", {
@@ -72,6 +73,7 @@ export function AuthForm({ action }: { action: keyof typeof actions }) {
           }
           name="password"
           minLength={8}
+          maxLength={128}
           required
         />
       )}
@@ -96,8 +98,21 @@ export function Auth({
     <main className="auth">
       <div className="panel stack">
         <Brand />
-        <h1>{actions[action]}</h1>
-        {expired && <p>Link invalid or expired. Request a new email.</p>}
+        <div>
+          <h1>{actions[action]}</h1>
+          <p>
+            {action === "register"
+              ? "Check your inbox for a verification link after signing up. Email delivery limits may apply."
+              : action === "forgot-password"
+                ? "Enter your account email to request a reset link. Email delivery limits may apply."
+                : action === "login"
+                  ? "Welcome back to your nutrition diary."
+                  : "Choose a new password for your diary."}
+          </p>
+        </div>
+        {expired && (
+          <p role="alert">Link invalid or expired. Request a new email.</p>
+        )}
         <AuthForm action={action} />
         <div className="row">
           {action === "login" ? (
